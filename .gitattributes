@@ -1,0 +1,14 @@
+# Os scripts precisam de quebras de linha do Windows (CRLF) para funcionar.
+# O git converte automaticamente, em qualquer sistema.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# Documentação e configuração
+*.md   text eol=lf
+*.yml  text eol=lf
+*.json text eol=lf
+LICENSE text eol=lf
+
+*.exe binary
+*.zip binary
