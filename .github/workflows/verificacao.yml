@@ -1,0 +1,62 @@
+name: Verificação
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    name: Sintaxe e codificação dos scripts
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Sintaxe dos scripts PowerShell (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $falhou = $false
+          foreach ($arq in Get-ChildItem -Filter *.ps1 -Recurse) {
+            $erros = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($arq.FullName, [ref]$null, [ref]$erros) | Out-Null
+            if ($erros) {
+              $falhou = $true
+              foreach ($e in $erros) { Write-Host ("::error file={0},line={1}::{2}" -f $arq.Name, $e.Extent.StartLineNumber, $e.Message) }
+            } else {
+              Write-Host ("OK  {0}" -f $arq.Name)
+            }
+          }
+          if ($falhou) { exit 1 }
+
+      - name: Codificação (acentos exigem UTF-8 com BOM no PowerShell 5.1)
+        shell: powershell
+        run: |
+          $falhou = $false
+          foreach ($arq in Get-ChildItem -Include *.ps1, *.cmd -Recurse) {
+            $bytes = [System.IO.File]::ReadAllBytes($arq.FullName)
+            $temBom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+            $naoAscii = @($bytes | Where-Object { $_ -gt 127 }).Count -gt 0
+            if ($arq.Extension -eq '.cmd' -and $naoAscii) {
+              $falhou = $true; Write-Host ("::error file={0}::arquivos .cmd devem ser ASCII puro (sem acentos)" -f $arq.Name)
+            } elseif ($arq.Extension -eq '.ps1' -and $naoAscii -and -not $temBom) {
+              $falhou = $true; Write-Host ("::error file={0}::tem acentos mas nao esta em UTF-8 com BOM" -f $arq.Name)
+            } else {
+              Write-Host ("OK  {0}" -f $arq.Name)
+            }
+          }
+          if ($falhou) { exit 1 }
+
+      - name: PSScriptAnalyzer (só erros graves)
+        shell: pwsh
+        run: |
+          if (-not (Get-Module -ListAvailable PSScriptAnalyzer)) {
+            Set-PSRepository PSGallery -InstallationPolicy Trusted
+            Install-Module PSScriptAnalyzer -Scope CurrentUser -Force
+          }
+          $resultado = @(Invoke-ScriptAnalyzer -Path . -Recurse -Severity Error)
+          $resultado | Format-Table RuleName, ScriptName, Line, Message -AutoSize -Wrap
+          if ($resultado.Count -gt 0) { exit 1 }
+          Write-Host 'Nenhum erro grave encontrado.'
